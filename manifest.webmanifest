@@ -1,0 +1,15 @@
+{
+  "name": "Workout Log",
+  "short_name": "Workout Log",
+  "description": "Personal workout log — Strength and OCR routines, calendar and progression charts.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0F1419",
+  "theme_color": "#0F1419",
+  "lang": "en",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
