@@ -249,6 +249,7 @@ var I18N = {
     kgReps:"kg·reps", workoutOn:"Workout",
     lastTime:"Last", roundsUnit:"rounds", thisWeek:"This week", discard:"Discard",
     confirmDiscard:"Tap again to discard", workoutDate:"Workout date",
+    weight:"Weight", repsMetric:"Reps", distance:"Distance", tapExpand:"Tap to expand",
     rt_strengthA:"Strength A", rt_strengthB:"Strength B", rt_ocrA:"OCR A", rt_ocrB:"OCR B",
     ex_weightedPullUp:"Weighted Pull Up", ex_overheadPress:"Overhead Press (Barbell)",
     ex_bulgarianSplitSquat:"Bulgarian Split Squat", ex_romanianDeadlift:"Romanian Deadlift",
@@ -276,10 +277,11 @@ var I18N = {
     copyBackup:"Kopírovat zálohu", pasteRestore:"Vlož zálohu pro obnovení", restoreBtn:"Obnovit",
     downloadBackup:"Stáhnout soubor zálohy", importFile:"Importovat soubor zálohy",
     backupHelp:"Data jsou uložena v tomto zařízení. Zkopíruj zálohu pro jistotu nebo přenos do jiného telefonu. (Stažení/import souboru funguje při otevření jako soubor nebo na webu — ne uvnitř Claude artefaktu.)",
-    confirmDelete:"Pro smazání klepni znovu", exMeta:"5 cviků · 3 série", ocrMeta:"Kola · 5 stanovišť",
+    confirmDelete:"Potvrdit smazání", exMeta:"5 cviků · 3 série", ocrMeta:"Kola · 5 stanovišť",
     kgReps:"kg·opak.", workoutOn:"Trénink",
     lastTime:"Naposledy", roundsUnit:"kol", thisWeek:"Tento týden", discard:"Zahodit",
-    confirmDiscard:"Pro zahození klepni znovu", workoutDate:"Datum tréninku",
+    confirmDiscard:"Potvrdit zrušení", workoutDate:"Datum tréninku",
+    weight:"Váha", repsMetric:"Opakování", distance:"Vzdálenost", tapExpand:"Klepni pro detail",
     rt_strengthA:"Síla A", rt_strengthB:"Síla B", rt_ocrA:"OCR A", rt_ocrB:"OCR B",
     ex_weightedPullUp:"Shyb se zátěží", ex_overheadPress:"Tlak nad hlavu (činka)",
     ex_bulgarianSplitSquat:"Bulharský dřep", ex_romanianDeadlift:"Rumunský mrtvý tah",
@@ -305,7 +307,7 @@ function save(){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(db)); }catc
 
 /* ---------- App state (not persisted) ---------- */
 var state = {view:"home", routineId:null, workoutId:null, editing:false,
-  calYear:0, calMonth:0, progressEx:null, progressMetric:"workload"};
+  calYear:0, calMonth:0, progressEx:null, progressMetric:"weight"};
 
 /* ---------- i18n helper ---------- */
 function t(key){ var d = I18N[db.lang]||I18N.en; return (key in d)?d[key]:(key in I18N.en?I18N.en[key]:key); }
@@ -318,10 +320,11 @@ function esc(s){ return String(s).replace(/[&<>"']/g,function(c){return {"&":"&a
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
 function todayISO(){ var d=new Date(); return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()); }
 function pad(n){ return (n<10?"0":"")+n; }
-function num(v){ var n=parseFloat(v); return isFinite(n)?n:0; }
+function num(v){ var n=parseFloat(String(v).replace(",",".")); return isFinite(n)?n:0; }
 function intv(v){ var n=parseInt(v,10); return isFinite(n)?n:0; }
 function fmt(n){ n=Math.round(n); return String(n).replace(/\B(?=(\d{3})+(?!\d))/g," "); }
-function fmt1(n){ return (Math.round(n*10)/10).toString(); }
+function locDec(s){ return db.lang==="cs"?String(s).replace(".",","):String(s); }
+function fmt1(n){ return locDec(Math.round(n*10)/10); }
 function parseISO(s){ var p=String(s).split("-"); return new Date(+p[0],+p[1]-1,+p[2]); }
 function fmtDate(iso){ var d=parseISO(iso); return d.getDate()+" "+t("monthsShort")[d.getMonth()]+" "+d.getFullYear(); }
 
@@ -339,6 +342,8 @@ function exerciseBest1RM(w,key){
   for(var i=0;i<sets.length;i++){ var e=brzycki(sets[i].kg,sets[i].reps); if(e!=null && (best==null||e>best)) best=e; }
   return best;
 }
+function exerciseMaxKg(w,key){ var sets=exSets(w,key),m=0; for(var i=0;i<sets.length;i++){ if(sets[i].kg>m) m=sets[i].kg; } return m; }
+function exerciseMaxReps(w,key){ var sets=exSets(w,key),m=0; for(var i=0;i<sets.length;i++){ if(sets[i].reps>m) m=sets[i].reps; } return m; }
 function stationTotal(w,key){ var s=0,r=w.rounds||[]; for(var i=0;i<r.length;i++) s+=num(r[i][key]); return s; }
 function workoutWorkload(w){
   if(w.type==="strength"){ var s=0,ex=ROUTINES[w.routineId].exercises; for(var i=0;i<ex.length;i++) s+=exerciseWorkload(w,ex[i]); return s; }
@@ -386,7 +391,7 @@ function openRoutine(routineId){
   var draft=null;
   for(var i=0;i<db.workouts.length;i++){ var w=db.workouts[i]; if(!w.finished && w.routineId===routineId){ draft=w; break; } }
   if(!draft){ draft = ROUTINES[routineId].type==="strength" ? newStrength(routineId) : newOcr(routineId); db.workouts.push(draft); save(); }
-  state.view="workout"; state.workoutId=draft.id; state.routineId=routineId; state.editing=false; render();
+  go({view:"workout", workoutId:draft.id, routineId:routineId, editing:false});
 }
 var app = document.getElementById("app");
 
@@ -403,15 +408,17 @@ function render(){
   else if(state.view==="workout") html += viewWorkout();
   else if(state.view==="day") html += viewDay();
   else if(state.view==="settings") html += viewSettings();
+  else if(state.view==="graphDetail") html += viewGraphDetail();
   html += '</div>';
   app.innerHTML = html;
   if(state.view==="home") afterHome();
+  if(state.view==="graphDetail") afterDetail();
   if(state.view==="workout") requestWake(); else releaseWake();
   window.scrollTo(0,0);
 }
 function topbar(title, opts){
   opts=opts||{};
-  var left = opts.back ? '<button class="iconbtn" data-action="'+(opts.backAction||"home")+'" aria-label="'+esc(t("back"))+'">‹</button>'
+  var left = opts.back ? '<button class="iconbtn" data-action="navBack" aria-label="'+esc(t("back"))+'">‹</button>'
                        : '<div class="iconchip ic-strength" style="width:40px;height:40px;border-radius:12px;font-size:20px" aria-hidden="true">🏋️</div>';
   var right = opts.right||"";
   var sub = opts.subHTML ? opts.subHTML : (opts.sub?'<div class="caption">'+esc(opts.sub)+'</div>':'');
@@ -502,7 +509,7 @@ function progressExerciseList(){
   var strengthKeys=ROUTINES.strengthA.exercises.concat(ROUTINES.strengthB.exercises);
   var fins=finishedWorkouts();
   strengthKeys.forEach(function(k){
-    for(var i=0;i<fins.length;i++){ if(fins[i].type==="strength" && exerciseWorkload(fins[i],k)>0 && !seen[k]){ out.push({key:k,kind:"strength"}); seen[k]=1; break; } }
+    for(var i=0;i<fins.length;i++){ if(fins[i].type==="strength" && exerciseMaxReps(fins[i],k)>0 && !seen[k]){ out.push({key:k,kind:"strength"}); seen[k]=1; break; } }
   });
   STATIONS.forEach(function(s){
     for(var i=0;i<fins.length;i++){ if(fins[i].type==="ocr" && stationTotal(fins[i],s.key)>0 && !seen[s.key]){ out.push({key:s.key,kind:"ocr",st:s}); seen[s.key]=1; break; } }
@@ -510,34 +517,62 @@ function progressExerciseList(){
   return out;
 }
 function progressLabel(item){ return item.kind==="strength"?exName(item.key):stName(item.key); }
-function supports1RM(item){ return item.kind==="strength" && !EXERCISES[item.key].repsOnly; }
-
-function progressHTML(){
-  var list=progressExerciseList();
-  if(!list.length) return '<div class="empty-state">'+esc(t("noProgressData"))+'</div>';
+// available metrics for an exercise/station
+function metricsFor(item){
+  if(item.kind==="strength"){ return EXERCISES[item.key].repsOnly ? ["reps"] : ["weight","oneRm"]; }
+  return [ item.st.kind==="reps" ? "reps" : "distance" ];
+}
+function metricLabel(m){ return m==="weight"?t("weight"):m==="oneRm"?t("oneRm"):m==="distance"?t("distance"):t("repsMetric"); }
+function metricUnit(m){ return (m==="weight"||m==="oneRm")?t("kg"):(m==="distance"?t("m"):t("reps")); }
+function seriesValue(item,metric,w){
+  if(item.kind==="strength"){
+    if(metric==="oneRm") return exerciseBest1RM(w,item.key);
+    if(metric==="reps") return exerciseMaxReps(w,item.key);
+    return exerciseMaxKg(w,item.key); // weight
+  }
+  return stationTotal(w,item.key); // ocr station total (reps or distance)
+}
+function formatVal(metric,y){ var v=(metric==="weight"||metric==="oneRm")?fmt1(y):fmt(y); return v+" "+metricUnit(metric); }
+// resolve the currently-selected exercise + metric (shared by home + detail)
+function currentProgressItem(){
+  var list=progressExerciseList(); if(!list.length) return null;
   var cur=null; list.forEach(function(it){ if(it.key===state.progressEx) cur=it; });
   if(!cur){ cur=list[0]; state.progressEx=cur.key; }
-  if(state.progressMetric==="oneRm" && !supports1RM(cur)) state.progressMetric="workload";
+  var mets=metricsFor(cur);
+  var metric = mets.indexOf(state.progressMetric)>=0 ? state.progressMetric : mets[0];
+  state.progressMetric=metric;
+  return {item:cur, metric:metric, mets:mets, list:list};
+}
+function progressChips(sel){
   var h='<div class="chips">';
-  list.forEach(function(it){ h+='<button class="chip-sel '+(it.key===cur.key?"on":"")+'" data-action="progEx" data-ex="'+it.key+'">'+esc(progressLabel(it))+'</button>'; });
-  h+='</div>';
-  h+='<div class="row-between" style="margin-bottom:14px"><div class="h2">'+esc(progressLabel(cur))+'</div>';
-  if(supports1RM(cur)){
-    h+='<div class="seg"><button data-action="progMetric" data-metric="workload" class="'+(state.progressMetric==="workload"?"on":"")+'">'+esc(t("workload"))+'</button>'+
-      '<button data-action="progMetric" data-metric="oneRm" class="'+(state.progressMetric==="oneRm"?"on":"")+'">'+esc(t("oneRm"))+'</button></div>';
-  }
-  h+='</div><div class="chart-wrap"><canvas id="progChart"></canvas></div>';
+  sel.list.forEach(function(it){ h+='<button class="chip-sel '+(it.key===sel.item.key?"on":"")+'" data-action="progEx" data-ex="'+it.key+'">'+esc(progressLabel(it))+'</button>'; });
+  return h+'</div>';
+}
+function metricToggle(sel){
+  if(sel.mets.length<2) return '<div class="caption">'+esc(metricLabel(sel.metric))+'</div>';
+  var h='<div class="seg">';
+  sel.mets.forEach(function(m){ h+='<button data-action="progMetric" data-metric="'+m+'" class="'+(sel.metric===m?"on":"")+'">'+esc(metricLabel(m))+'</button>'; });
+  return h+'</div>';
+}
+function progressHTML(){
+  var sel=currentProgressItem();
+  if(!sel) return '<div class="empty-state">'+esc(t("noProgressData"))+'</div>';
+  var h=progressChips(sel);
+  h+='<div class="row-between" style="margin-bottom:14px"><div class="h2">'+esc(progressLabel(sel.item))+'</div>'+metricToggle(sel)+'</div>';
+  h+='<div class="chart-wrap" data-action="graphDetail" style="cursor:pointer"><canvas id="progChart"></canvas></div>';
+  h+='<div class="caption" style="text-align:center;margin-top:8px">'+esc(t("tapExpand"))+' ⤢</div>';
   return h;
 }
 function progressSeries(item, metric){
   var pts=[], fins=finishedSortedByDate();
   fins.forEach(function(w){
+    var logged=false, y=null;
     if(item.kind==="strength" && w.type==="strength" && w.exercises && w.exercises[item.key]){
-      var y = metric==="oneRm" ? exerciseBest1RM(w,item.key) : exerciseWorkload(w,item.key);
-      if(y!=null && y>0) pts.push({date:w.date, y:y});
+      logged = exerciseMaxReps(w,item.key)>0; y = seriesValue(item,metric,w);
     } else if(item.kind==="ocr" && w.type==="ocr"){
-      var tot=stationTotal(w,item.key); if(tot>0) pts.push({date:w.date, y:tot});
+      var tot=stationTotal(w,item.key); logged = tot>0; y = tot;
     }
+    if(logged && y!=null) pts.push({date:w.date, y:y});
   });
   return pts;
 }
@@ -577,7 +612,7 @@ function strengthBody(w){
         (repsOnly?'<span class="u">'+esc(t("reps"))+'</span>':'')+'</div>';
       if(!repsOnly){
         h+='<div class="field"><button class="stepbtn" data-action="step" data-ex="'+k+'" data-set="'+i+'" data-field="kg" data-delta="-0.5" aria-label="-">−</button>'+
-          '<input inputmode="decimal" data-action="field" data-ex="'+k+'" data-set="'+i+'" data-field="kg" value="'+s.kg+'" aria-label="kg">'+
+          '<input inputmode="decimal" data-action="field" data-ex="'+k+'" data-set="'+i+'" data-field="kg" value="'+fmt1(s.kg)+'" aria-label="kg">'+
           '<button class="stepbtn" data-action="step" data-ex="'+k+'" data-set="'+i+'" data-field="kg" data-delta="0.5" aria-label="+">+</button></div>';
       }
       h+='</div>';
@@ -633,7 +668,7 @@ function viewCongrats(){
     '<p class="muted" style="margin:8px 0 0">'+esc(routineName(w.routineId))+' · '+esc(fmtDate(w.date))+'</p>'+
     '<p class="muted" style="margin:4px 0 0">'+esc(t("greatJob"))+'</p>'+
     '<div class="statlist">'+rows+'</div>'+
-    '<button class="btn btn-primary btn-block" style="margin-top:20px" data-action="home">'+esc(t("backToHome"))+'</button>'+
+    '<button class="btn btn-primary btn-block" style="margin-top:20px" data-action="navBack">'+esc(t("backToHome"))+'</button>'+
     '</div></div>';
 }
 
@@ -672,24 +707,41 @@ function viewSettings(){
      '<p class="caption">'+esc(t("backupHelp"))+'</p></div></section></div>';
   return h;
 }
+/* ---------- GRAPH DETAIL (scrollable, full history) ---------- */
+function viewGraphDetail(){
+  var sel=currentProgressItem();
+  var h=topbar(sel?progressLabel(sel.item):t("progress"), {back:true});
+  h+='<div class="main">';
+  if(!sel){ h+='<div class="empty-state">'+esc(t("noProgressData"))+'</div></div>'; return h; }
+  h+=progressChips(sel);
+  h+='<div class="row-between" style="margin-bottom:14px"><div class="h2">'+esc(progressLabel(sel.item))+'</div>'+metricToggle(sel)+'</div>';
+  var n=progressSeries(sel.item,sel.metric).length;
+  var w=Math.max(60, n*58);
+  h+='<div style="overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -4px;padding:0 4px">'+
+     '<div class="chart-wrap" style="width:max(100%,'+w+'px);height:270px"><canvas id="detailChart"></canvas></div></div>';
+  h+='<div class="caption" style="text-align:center;margin-top:8px">'+esc(t("tapExpand"))+'</div>';
+  h+='</div>';
+  return h;
+}
+
 /* ---------- CHART (Chart.js + SVG fallback) ---------- */
-function afterHome(){ renderProgressChart(); }
-function renderProgressChart(){
-  var list=progressExerciseList(); if(!list.length) return;
-  var cur=null; list.forEach(function(it){ if(it.key===state.progressEx) cur=it; }); if(!cur) cur=list[0];
-  var metric=(state.progressMetric==="oneRm" && supports1RM(cur))?"oneRm":"workload";
-  var pts=progressSeries(cur,metric);
-  var canvas=document.getElementById("progChart"); if(!canvas) return;
+var charts={};
+function afterHome(){ var sel=currentProgressItem(); if(!sel) return; drawChart("progChart", progressSeries(sel.item,sel.metric).slice(-8), sel.metric); }
+function afterDetail(){ var sel=currentProgressItem(); if(!sel) return; drawChart("detailChart", progressSeries(sel.item,sel.metric), sel.metric); }
+function drawChart(id, pts, metric){
+  var canvas=document.getElementById(id); if(!canvas) return;
   if(window.Chart){
-    if(window._chart){ try{window._chart.destroy();}catch(e){} }
+    if(charts[id]){ try{charts[id].destroy();}catch(e){} }
     var labels=pts.map(function(p){ var d=parseISO(p.date); return d.getDate()+" "+t("monthsShort")[d.getMonth()]; });
-    var data=pts.map(function(p){ return Math.round(p.y*10)/10; });
+    var data=pts.map(function(p){ return Math.round(p.y*100)/100; });
     var ctx=canvas.getContext("2d");
-    var grad=ctx.createLinearGradient(0,0,0,220); grad.addColorStop(0,"rgba(92,224,139,.28)"); grad.addColorStop(1,"rgba(92,224,139,0)");
-    window._chart=new Chart(ctx,{type:"line",data:{labels:labels,datasets:[{data:data,borderColor:"#5CE08B",backgroundColor:grad,fill:true,tension:.3,borderWidth:2.5,pointRadius:pts.length>1?3:5,pointBackgroundColor:"#171D24",pointBorderColor:"#5CE08B",pointBorderWidth:2,pointHoverRadius:5}]},
+    var grad=ctx.createLinearGradient(0,0,0,240); grad.addColorStop(0,"rgba(92,224,139,.28)"); grad.addColorStop(1,"rgba(92,224,139,0)");
+    charts[id]=new Chart(ctx,{type:"line",data:{labels:labels,datasets:[{data:data,borderColor:"#5CE08B",backgroundColor:grad,fill:true,tension:.3,borderWidth:2.5,pointRadius:pts.length>1?3:5,pointHitRadius:16,pointBackgroundColor:"#171D24",pointBorderColor:"#5CE08B",pointBorderWidth:2,pointHoverRadius:6}]},
       options:{responsive:true,maintainAspectRatio:false,animation:{duration:300},
-        plugins:{legend:{display:false},tooltip:{displayColors:false,backgroundColor:"#202833",borderColor:"#2A333F",borderWidth:1,titleColor:"#EDF1F5",bodyColor:"#98A4B3"}},
-        scales:{x:{grid:{color:"#232C37"},ticks:{color:"#98A4B3",maxRotation:0,autoSkip:true,maxTicksLimit:6}},y:{grid:{color:"#232C37"},ticks:{color:"#98A4B3"},beginAtZero:true}}}});
+        interaction:{mode:"index",intersect:false},
+        plugins:{legend:{display:false},tooltip:{displayColors:false,backgroundColor:"#202833",borderColor:"#2A333F",borderWidth:1,titleColor:"#EDF1F5",bodyColor:"#98A4B3",padding:10,
+          callbacks:{ title:function(it){ return fmtDate(pts[it[0].dataIndex].date); }, label:function(c){ return formatVal(metric, pts[c.dataIndex].y); } }}},
+        scales:{x:{grid:{color:"#232C37"},ticks:{color:"#98A4B3",maxRotation:0,autoSkip:true,maxTicksLimit:7}},y:{grid:{color:"#232C37"},ticks:{color:"#98A4B3"},beginAtZero:true}}}});
   } else { canvas.parentNode.innerHTML=svgChart(pts); }
 }
 function svgChart(pts){
@@ -745,30 +797,31 @@ function closestAction(el){ while(el&&el!==app){ if(el.getAttribute&&el.getAttri
 app.addEventListener("click",function(e){
   var el=closestAction(e.target); if(!el) return; var a=el.getAttribute("data-action"); var ds=el.dataset;
   if(a==="lang"){ db.lang=ds.lang; save(); render(); return; }
-  if(a==="settings"){ state.view="settings"; render(); return; }
-  if(a==="home"){ state.view="home"; state.editing=false; render(); return; }
+  if(a==="navBack"||a==="home"){ history.back(); return; }
+  if(a==="settings"){ go({view:"settings"}); return; }
   if(a==="openRoutine"){ openRoutine(ds.routine); return; }
   if(a==="exDone"){ var w=getWorkout(state.workoutId); var ex=w.exercises[ds.ex]; ex.done=!ex.done; save(); el.classList.toggle("on",ex.done); var card=document.querySelector('[data-card="'+ds.ex+'"]'); if(card)card.classList.toggle("ex-done",ex.done); return; }
-  if(a==="step"){ var w2=getWorkout(state.workoutId); var s=w2.exercises[ds.ex].sets[+ds.set]; var dl=parseFloat(ds.delta); if(ds.field==="kg"){ s.kg=Math.max(0,Math.round((num(s.kg)+dl)*10)/10); } else { s.reps=Math.max(0,intv(s.reps)+dl); } save(); var inp=el.parentNode.querySelector('input'); if(inp)inp.value=(ds.field==="kg"?s.kg:s.reps); return; }
+  if(a==="step"){ var w2=getWorkout(state.workoutId); var s=w2.exercises[ds.ex].sets[+ds.set]; var dl=parseFloat(ds.delta); if(ds.field==="kg"){ s.kg=Math.max(0,Math.round((num(s.kg)+dl)*10)/10); } else { s.reps=Math.max(0,intv(s.reps)+dl); } save(); var inp=el.parentNode.querySelector('input'); if(inp)inp.value=(ds.field==="kg"?fmt1(s.kg):s.reps); return; }
   if(a==="roundDone"){ var w3=getWorkout(state.workoutId); var r=w3.rounds[+ds.round]; r.done=!r.done; save(); el.classList.toggle("on",r.done); var rc=document.querySelector('[data-round="'+ds.round+'"]'); if(rc)rc.classList.toggle("ex-done",r.done); return; }
   if(a==="addRound"){ var w4=getWorkout(state.workoutId); w4.rounds.push(blankRound()); save(); render(); return; }
   if(a==="removeRound"){ var w5=getWorkout(state.workoutId); w5.rounds.splice(+ds.round,1); save(); render(); return; }
-  if(a==="finish"){ var w6=getWorkout(state.workoutId); w6.finished=true; w6.finishedAt=Date.now(); save(); state.view="congrats"; render(); return; }
+  if(a==="finish"){ var w6=getWorkout(state.workoutId); w6.finished=true; w6.finishedAt=Date.now(); save(); go({view:"congrats"}, true); return; }
   if(a==="discard"){ handleDiscard(el); return; }
-  if(a==="saveEdit"){ save(); state.editing=false; state.view="day"; render(); toast(t("saved")); return; }
-  if(a==="backDay"){ state.editing=false; state.view="day"; render(); return; }
-  if(a==="openDay"){ state.dayDate=ds.date; state.view="day"; render(); return; }
-  if(a==="editWorkout"){ var w7=getWorkout(ds.id); if(w7){ state.workoutId=ds.id; state.routineId=w7.routineId; state.editing=true; state.view="workout"; render(); } return; }
+  if(a==="saveEdit"){ save(); toast(t("saved")); history.back(); return; }
+  if(a==="backDay"){ history.back(); return; }
+  if(a==="openDay"){ go({view:"day", dayDate:ds.date}); return; }
+  if(a==="editWorkout"){ var w7=getWorkout(ds.id); if(w7){ go({view:"workout", workoutId:ds.id, routineId:w7.routineId, editing:true}); } return; }
   if(a==="delWorkout"){ handleDelete(el,ds.id); return; }
   if(a==="calPrev"){ step_month(-1); return; }
   if(a==="calNext"){ step_month(1); return; }
-  if(a==="progEx"){ state.progressEx=ds.ex; var pc=document.getElementById("progCard"); pc.innerHTML=progressHTML(); renderProgressChart(); return; }
-  if(a==="progMetric"){ state.progressMetric=ds.metric; var pc2=document.getElementById("progCard"); pc2.innerHTML=progressHTML(); renderProgressChart(); return; }
+  if(a==="graphDetail"){ go({view:"graphDetail"}); return; }
+  if(a==="progEx"){ state.progressEx=ds.ex; progChanged(); return; }
+  if(a==="progMetric"){ state.progressMetric=ds.metric; progChanged(); return; }
   if(a==="copyBackup"){ copyBackup(); return; }
   if(a==="downloadBackup"){ downloadBackup(); return; }
-  if(a==="restorePaste"){ var box=document.getElementById("pasteBox"); try{ if(applyBackup(JSON.parse(box.value))){ toast(t("restored")); state.view="home"; render(); } else toast(t("badBackup")); }catch(err){ toast(t("badBackup")); } return; }
+  if(a==="restorePaste"){ var box=document.getElementById("pasteBox"); try{ if(applyBackup(JSON.parse(box.value))){ toast(t("restored")); go({view:"home"}); } else toast(t("badBackup")); }catch(err){ toast(t("badBackup")); } return; }
 });
-function step_month(d){ var m=state.calMonth+d,y=state.calYear; if(m<0){m=11;y--;} if(m>11){m=0;y++;} state.calMonth=m; state.calYear=y; var c=document.getElementById("calCard"); if(c)c.innerHTML=calendarHTML(); }
+function step_month(d){ var m=state.calMonth+d,y=state.calYear; if(m<0){m=11;y--;} if(m>11){m=0;y++;} state.calMonth=m; state.calYear=y; history.replaceState(snapshot(),""); var c=document.getElementById("calCard"); if(c)c.innerHTML=calendarHTML(); }
 function handleDelete(el,id){
   if(state.armedDelete===id){ state.armedDelete=null; db.workouts=db.workouts.filter(function(w){return w.id!==id;}); save(); render(); return; }
   state.armedDelete=id; var old=el.textContent; el.textContent=t("confirmDelete");
@@ -776,7 +829,7 @@ function handleDelete(el,id){
 }
 function handleDiscard(el){
   var id=state.workoutId;
-  if(state.armedDiscard===id){ state.armedDiscard=null; db.workouts=db.workouts.filter(function(w){return w.id!==id;}); save(); state.view="home"; render(); return; }
+  if(state.armedDiscard===id){ state.armedDiscard=null; db.workouts=db.workouts.filter(function(w){return w.id!==id;}); save(); history.back(); return; }
   state.armedDiscard=id; el.textContent=t("confirmDiscard");
   setTimeout(function(){ if(state.armedDiscard===id){ state.armedDiscard=null; var b=document.querySelector('[data-action="discard"]'); if(b)b.textContent=t("discard"); } },2600);
 }
@@ -787,12 +840,18 @@ app.addEventListener("input",function(e){
 });
 app.addEventListener("change",function(e){
   var el=e.target; var a=el.getAttribute&&el.getAttribute("data-action");
-  if(a==="importFile"){ var f=el.files&&el.files[0]; if(!f)return; var rd=new FileReader(); rd.onload=function(){ try{ if(applyBackup(JSON.parse(rd.result))){ toast(t("restored")); state.view="home"; render(); } else toast(t("badBackup")); }catch(err){ toast(t("badBackup")); } }; rd.readAsText(f); }
+  if(a==="importFile"){ var f=el.files&&el.files[0]; if(!f)return; var rd=new FileReader(); rd.onload=function(){ try{ if(applyBackup(JSON.parse(rd.result))){ toast(t("restored")); go({view:"home"}); } else toast(t("badBackup")); }catch(err){ toast(t("badBackup")); } }; rd.readAsText(f); }
   else if(a==="dateChange"){ var w=getWorkout(state.workoutId); if(w && el.value){ w.date=el.value; save(); } }
 });
 
+/* ---------- History / navigation ---------- */
+function snapshot(){ return {view:state.view, workoutId:state.workoutId, routineId:state.routineId, editing:state.editing, dayDate:state.dayDate, progressEx:state.progressEx, progressMetric:state.progressMetric, calYear:state.calYear, calMonth:state.calMonth}; }
+function go(ns,replace){ if(ns){ for(var k in ns) state[k]=ns[k]; } if(replace){ history.replaceState(snapshot(),""); } else { history.pushState(snapshot(),""); } render(); }
+function progChanged(){ history.replaceState(snapshot(),""); if(state.view==="graphDetail"){ render(); } else { var pc=document.getElementById("progCard"); if(pc){ pc.innerHTML=progressHTML(); afterHome(); } } }
+window.addEventListener("popstate",function(e){ var s=e.state; if(s){ for(var k in s) state[k]=s[k]; } else { state.view="home"; } render(); });
+
 /* ---------- Init ---------- */
-load(); render();
+load(); state.view="home"; history.replaceState(snapshot(),""); render();
 
 /* ---------- Service worker (offline install when hosted over HTTPS) ---------- */
 if("serviceWorker" in navigator){
