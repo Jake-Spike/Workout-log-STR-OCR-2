@@ -97,16 +97,16 @@
   .check{width:30px;height:30px;border-radius:9px;border:2px solid var(--border);display:grid;place-items:center;
     flex:none;cursor:pointer;color:transparent;font-size:17px;font-weight:800;background:transparent;padding:0}
   .check.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
-  .setrow{display:grid;grid-template-columns:52px 1fr 1fr;gap:10px;align-items:center;padding:6px 0}
-  .setrow.reps-only{grid-template-columns:52px 1fr}
-  .setrow .sn{color:var(--text-muted);font-size:13px;font-weight:500}
-  .field{display:flex;align-items:center;gap:6px;background:var(--surface-2);border:1px solid var(--border);
-    border-radius:var(--r-input);padding:5px 8px;min-height:44px}
+  .setrow{display:grid;grid-template-columns:26px 1fr 1.35fr;gap:7px;align-items:center;padding:6px 0}
+  .setrow.reps-only{grid-template-columns:26px 1fr}
+  .setrow .sn{color:var(--text-muted);font-size:12px;font-weight:600;text-align:center}
+  .field{display:flex;align-items:center;gap:3px;background:var(--surface-2);border:1px solid var(--border);
+    border-radius:var(--r-input);padding:4px 5px;min-height:44px}
   .field:focus-within{border-color:var(--accent)}
   .field input{background:transparent;border:0;color:var(--text);font:inherit;width:100%;text-align:center;
     font-variant-numeric:tabular-nums;outline:none;min-width:0}
   .field .u{color:var(--text-faint);font-size:12px;flex:none}
-  .stepbtn{width:30px;height:30px;border-radius:8px;border:1px solid var(--border);background:var(--surface);
+  .stepbtn{width:28px;height:28px;border-radius:8px;border:1px solid var(--border);background:var(--surface);
     color:var(--text);font-size:18px;line-height:1;cursor:pointer;flex:none}
   .stepbtn:active{background:var(--surface-2)}
   .ex-done{opacity:.62}
@@ -181,7 +181,7 @@
   .dateinput::-webkit-calendar-picker-indicator{filter:invert(.7);cursor:pointer}
   /* set column headers + last-time hint */
   .col-h{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--text-faint);text-align:center}
-  .set-last{font-size:11px;color:var(--text-faint);padding:0 0 6px 62px;font-variant-numeric:tabular-nums}
+  .set-last{font-size:11px;color:var(--text-faint);padding:0 0 6px 33px;font-variant-numeric:tabular-nums}
   .ocr-last{font-size:12px;color:var(--text-faint);margin:-2px 0 12px}
   /* weekly tracker */
   .wk-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
@@ -197,7 +197,7 @@
     flex:none;color:transparent;font-size:13px;font-weight:800}
   .wk-item.done .wk-check{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
   /* detail graph (scrollable) */
-  .gscroll{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -4px;padding:0 4px}
+  .gscroll{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;margin:0 -4px;padding:0 4px}
   .ginner{position:relative;height:280px}
   #dHolder{position:absolute;inset:0}
   .gval{font-size:10px;fill:var(--text-muted);font-family:var(--font-body);text-anchor:middle;font-variant-numeric:tabular-nums}
@@ -615,7 +615,7 @@ function strengthBody(w){
        '<button class="check'+(ex.done?" on":"")+'" data-action="exDone" data-ex="'+k+'" aria-label="done">✓</button></div>';
     if(!repsOnly){ h+='<div class="setrow"><span class="sn"></span><span class="col-h">'+esc(t("reps"))+'</span><span class="col-h">'+esc(t("kg"))+'</span></div>'; }
     ex.sets.forEach(function(s,i){
-      h+='<div class="setrow'+(repsOnly?" reps-only":"")+'"><span class="sn">'+esc(t("set"))+' '+(i+1)+'</span>'+
+      h+='<div class="setrow'+(repsOnly?" reps-only":"")+'"><span class="sn">'+(i+1)+'</span>'+
         '<div class="field"><button class="stepbtn" data-action="step" data-ex="'+k+'" data-set="'+i+'" data-field="reps" data-delta="-1" aria-label="-">−</button>'+
         '<input inputmode="numeric" data-action="field" data-ex="'+k+'" data-set="'+i+'" data-field="reps" value="'+s.reps+'" aria-label="reps">'+
         '<button class="stepbtn" data-action="step" data-ex="'+k+'" data-set="'+i+'" data-field="reps" data-delta="1" aria-label="+">+</button>'+
@@ -736,7 +736,9 @@ var charts={}, dgPts=[], dgMetric="";
 function valShort(metric,y){ return (metric==="weight"||metric==="oneRm")?fmt1(y):fmt(y); }
 function showDPop(i,x,y){ var pop=document.getElementById("dPop"); if(!pop||!dgPts[i])return; var p=dgPts[i];
   pop.innerHTML='<div class="d">'+esc(fmtDate(p.date))+'</div><div class="v">'+esc(formatVal(dgMetric,p.y))+'</div>';
-  pop.style.left=x+"px"; pop.style.top=y+"px"; pop.hidden=false; }
+  pop.hidden=false; pop.style.left=x+"px"; pop.style.top=y+"px";
+  var ph=pop.offsetHeight||44, above=(y-ph-14)>=0;
+  pop.style.transform = above ? "translate(-50%, calc(-100% - 12px))" : "translate(-50%, 14px)"; }
 function hideDPop(){ var pop=document.getElementById("dPop"); if(pop)pop.hidden=true; }
 function afterHome(){ var sel=currentProgressItem(); if(!sel) return; drawChart("progChart", progressSeries(sel.item,sel.metric).slice(-8), sel.metric, {}); }
 function afterDetail(){
