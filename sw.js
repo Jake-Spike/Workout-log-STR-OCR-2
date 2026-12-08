@@ -1,8 +1,8 @@
 /* Workout Log service worker — offline app shell.
    Strategy: stale-while-revalidate. Serve from cache instantly, refresh in the
    background. Works offline after the first online visit. */
-var CACHE = "workout-log-v3";
-var CORE = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg"];
+var CACHE = "workout-log-v4";
+var CORE = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./icon2.svg"];
 
 self.addEventListener("install", function (e) {
   e.waitUntil(

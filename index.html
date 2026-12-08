@@ -11,8 +11,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Workout Log">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon.svg">
-<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" href="icon2.svg">
+<link rel="apple-touch-icon" href="icon2.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
@@ -196,6 +196,16 @@
   .wk-check{width:22px;height:22px;border-radius:7px;border:2px solid var(--border);display:grid;place-items:center;
     flex:none;color:transparent;font-size:13px;font-weight:800}
   .wk-item.done .wk-check{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+  /* detail graph (scrollable) */
+  .gscroll{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -4px;padding:0 4px}
+  .ginner{position:relative;height:280px}
+  #dHolder{position:absolute;inset:0}
+  .gval{font-size:10px;fill:var(--text-muted);font-family:var(--font-body);text-anchor:middle;font-variant-numeric:tabular-nums}
+  .gpt{cursor:pointer}
+  .gpop{position:absolute;transform:translate(-50%,-118%);background:var(--surface-2);border:1px solid var(--border);
+    border-radius:10px;padding:6px 10px;white-space:nowrap;pointer-events:none;box-shadow:0 6px 20px rgba(0,0,0,.4);z-index:5}
+  .gpop .d{color:var(--text-muted);font-size:11px}
+  .gpop .v{font-weight:700;font-variant-numeric:tabular-nums;font-size:13px}
 
   a{color:var(--accent)}
   @media(prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -249,7 +259,7 @@ var I18N = {
     kgReps:"kg·reps", workoutOn:"Workout",
     lastTime:"Last", roundsUnit:"rounds", thisWeek:"This week", discard:"Discard",
     confirmDiscard:"Tap again to discard", workoutDate:"Workout date",
-    weight:"Weight", repsMetric:"Reps", distance:"Distance", tapExpand:"Tap to expand",
+    weight:"Weight", repsMetric:"Reps", distance:"Distance", tapExpand:"Tap for detail",
     rt_strengthA:"Strength A", rt_strengthB:"Strength B", rt_ocrA:"OCR A", rt_ocrB:"OCR B",
     ex_weightedPullUp:"Weighted Pull Up", ex_overheadPress:"Overhead Press (Barbell)",
     ex_bulgarianSplitSquat:"Bulgarian Split Squat", ex_romanianDeadlift:"Romanian Deadlift",
@@ -281,7 +291,7 @@ var I18N = {
     kgReps:"kg·opak.", workoutOn:"Trénink",
     lastTime:"Naposledy", roundsUnit:"kol", thisWeek:"Tento týden", discard:"Zahodit",
     confirmDiscard:"Potvrdit zrušení", workoutDate:"Datum tréninku",
-    weight:"Váha", repsMetric:"Opakování", distance:"Vzdálenost", tapExpand:"Klepni pro detail",
+    weight:"Váha", repsMetric:"Opakování", distance:"Vzdálenost", tapExpand:"Klikni pro detail",
     rt_strengthA:"Síla A", rt_strengthB:"Síla B", rt_ocrA:"OCR A", rt_ocrB:"OCR B",
     ex_weightedPullUp:"Shyb se zátěží", ex_overheadPress:"Tlak nad hlavu (činka)",
     ex_bulgarianSplitSquat:"Bulharský dřep", ex_romanianDeadlift:"Rumunský mrtvý tah",
@@ -715,46 +725,66 @@ function viewGraphDetail(){
   if(!sel){ h+='<div class="empty-state">'+esc(t("noProgressData"))+'</div></div>'; return h; }
   h+=progressChips(sel);
   h+='<div class="row-between" style="margin-bottom:14px"><div class="h2">'+esc(progressLabel(sel.item))+'</div>'+metricToggle(sel)+'</div>';
-  var n=progressSeries(sel.item,sel.metric).length;
-  var w=Math.max(60, n*58);
-  h+='<div style="overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -4px;padding:0 4px">'+
-     '<div class="chart-wrap" style="width:max(100%,'+w+'px);height:270px"><canvas id="detailChart"></canvas></div></div>';
+  h+='<div class="gscroll" id="dScroll"><div class="ginner" id="dInner"><div id="dHolder"><canvas id="detailChart"></canvas></div><div class="gpop" id="dPop" hidden></div></div></div>';
   h+='<div class="caption" style="text-align:center;margin-top:8px">'+esc(t("tapExpand"))+'</div>';
   h+='</div>';
   return h;
 }
 
 /* ---------- CHART (Chart.js + SVG fallback) ---------- */
-var charts={};
-function afterHome(){ var sel=currentProgressItem(); if(!sel) return; drawChart("progChart", progressSeries(sel.item,sel.metric).slice(-8), sel.metric); }
-function afterDetail(){ var sel=currentProgressItem(); if(!sel) return; drawChart("detailChart", progressSeries(sel.item,sel.metric), sel.metric); }
-function drawChart(id, pts, metric){
+var charts={}, dgPts=[], dgMetric="";
+function valShort(metric,y){ return (metric==="weight"||metric==="oneRm")?fmt1(y):fmt(y); }
+function showDPop(i,x,y){ var pop=document.getElementById("dPop"); if(!pop||!dgPts[i])return; var p=dgPts[i];
+  pop.innerHTML='<div class="d">'+esc(fmtDate(p.date))+'</div><div class="v">'+esc(formatVal(dgMetric,p.y))+'</div>';
+  pop.style.left=x+"px"; pop.style.top=y+"px"; pop.hidden=false; }
+function hideDPop(){ var pop=document.getElementById("dPop"); if(pop)pop.hidden=true; }
+function afterHome(){ var sel=currentProgressItem(); if(!sel) return; drawChart("progChart", progressSeries(sel.item,sel.metric).slice(-8), sel.metric, {}); }
+function afterDetail(){
+  var sel=currentProgressItem(); if(!sel) return;
+  var pts=progressSeries(sel.item,sel.metric); dgPts=pts; dgMetric=sel.metric;
+  var scroll=document.getElementById("dScroll"), inner=document.getElementById("dInner");
+  var avail=(scroll?scroll.clientWidth:320)-2;
+  var W = pts.length>1 ? Math.max(avail, pts.length*64) : avail;
+  if(inner) inner.style.width=W+"px";
+  drawChart("detailChart", pts, sel.metric, {labels:true, onPoint:showDPop, onEmpty:hideDPop, width:W, height:280});
+  if(!window.Chart && inner){ inner.addEventListener("click", function(e){ var c=e.target.closest?e.target.closest(".gpt"):null; if(c){ showDPop(+c.getAttribute("data-i"), +c.getAttribute("cx"), +c.getAttribute("cy")); } else hideDPop(); }); }
+}
+function drawChart(id, pts, metric, opts){
+  opts=opts||{};
   var canvas=document.getElementById(id); if(!canvas) return;
   if(window.Chart){
     if(charts[id]){ try{charts[id].destroy();}catch(e){} }
     var labels=pts.map(function(p){ var d=parseISO(p.date); return d.getDate()+" "+t("monthsShort")[d.getMonth()]; });
     var data=pts.map(function(p){ return Math.round(p.y*100)/100; });
+    var vlabels = opts.labels ? pts.map(function(p){ return valShort(metric,p.y); }) : null;
     var ctx=canvas.getContext("2d");
-    var grad=ctx.createLinearGradient(0,0,0,240); grad.addColorStop(0,"rgba(92,224,139,.28)"); grad.addColorStop(1,"rgba(92,224,139,0)");
-    charts[id]=new Chart(ctx,{type:"line",data:{labels:labels,datasets:[{data:data,borderColor:"#5CE08B",backgroundColor:grad,fill:true,tension:.3,borderWidth:2.5,pointRadius:pts.length>1?3:5,pointHitRadius:16,pointBackgroundColor:"#171D24",pointBorderColor:"#5CE08B",pointBorderWidth:2,pointHoverRadius:6}]},
+    var grad=ctx.createLinearGradient(0,0,0,opts.height||240); grad.addColorStop(0,"rgba(92,224,139,.28)"); grad.addColorStop(1,"rgba(92,224,139,0)");
+    var vplugin={ id:"vlabels", afterDatasetsDraw:function(chart){ if(!vlabels)return; var c=chart.ctx, meta=chart.getDatasetMeta(0); c.save(); c.font="600 10px Inter, system-ui, sans-serif"; c.fillStyle="#98A4B3"; c.textAlign="center"; meta.data.forEach(function(pt,i){ if(vlabels[i]!=null) c.fillText(vlabels[i], pt.x, pt.y-9); }); c.restore(); } };
+    charts[id]=new Chart(ctx,{type:"line",
+      data:{labels:labels,datasets:[{data:data,borderColor:"#5CE08B",backgroundColor:grad,fill:true,tension:.3,borderWidth:2.5,pointRadius:pts.length>1?3:5,pointHitRadius:18,pointBackgroundColor:"#171D24",pointBorderColor:"#5CE08B",pointBorderWidth:2,pointHoverRadius:6}]},
       options:{responsive:true,maintainAspectRatio:false,animation:{duration:300},
+        layout:{padding:{top: opts.labels?16:0}},
         interaction:{mode:"index",intersect:false},
-        plugins:{legend:{display:false},tooltip:{displayColors:false,backgroundColor:"#202833",borderColor:"#2A333F",borderWidth:1,titleColor:"#EDF1F5",bodyColor:"#98A4B3",padding:10,
-          callbacks:{ title:function(it){ return fmtDate(pts[it[0].dataIndex].date); }, label:function(c){ return formatVal(metric, pts[c.dataIndex].y); } }}},
-        scales:{x:{grid:{color:"#232C37"},ticks:{color:"#98A4B3",maxRotation:0,autoSkip:true,maxTicksLimit:7}},y:{grid:{color:"#232C37"},ticks:{color:"#98A4B3"},beginAtZero:true}}}});
-  } else { canvas.parentNode.innerHTML=svgChart(pts); }
+        onClick: opts.onPoint ? function(e,els,chart){ if(els&&els.length){ var i=els[0].index, m=chart.getDatasetMeta(0).data[i]; opts.onPoint(i, m.x, m.y); } else if(opts.onEmpty){ opts.onEmpty(); } } : undefined,
+        plugins:{legend:{display:false},tooltip:{enabled:false}},
+        scales:{x:{grid:{color:"#232C37"},ticks:{color:"#98A4B3",maxRotation:0,autoSkip:true,maxTicksLimit:opts.labels?20:7}},y:{grid:{color:"#232C37"},ticks:{color:"#98A4B3"},beginAtZero:true}}},
+      plugins:[vplugin]});
+  } else {
+    canvas.parentNode.innerHTML=svgChart(pts, metric, !!opts.labels, opts.width, opts.height);
+  }
 }
-function svgChart(pts){
-  var W=480,H=220,L=44,R=12,Tp=16,B=28,innerW=W-L-R,innerH=H-Tp-B;
+function svgChart(pts, metric, showLabels, Warg, Harg){
+  var W=Warg||480, H=Harg||220, L=44,R=14,Tp=(showLabels?26:16),B=28,innerW=W-L-R,innerH=H-Tp-B;
   var maxY=0; pts.forEach(function(p){ if(p.y>maxY)maxY=p.y; }); if(maxY<=0)maxY=1; var niceMax=maxY*1.12, n=pts.length;
   function X(i){ return n<=1?L+innerW/2:L+innerW*i/(n-1); } function Y(v){ return Tp+innerH*(1-v/niceMax); }
-  var line="",area="",dots="",grid="",ylab="",xlab="";
+  var line="",area="",dots="",hits="",vlab="",grid="",ylab="",xlab="";
   for(var g=0;g<=2;g++){ var yy=Tp+innerH*g/2,val=niceMax*(1-g/2); grid+='<line x1="'+L+'" y1="'+yy.toFixed(1)+'" x2="'+(W-R)+'" y2="'+yy.toFixed(1)+'" stroke="#232C37"/>'; ylab+='<text x="'+(L-6)+'" y="'+(yy+4).toFixed(1)+'" text-anchor="end" fill="#98A4B3" font-size="11">'+fmt(val)+'</text>'; }
-  pts.forEach(function(p,i){ var x=X(i),y=Y(p.y); line+=(i?" L":"M")+x.toFixed(1)+","+y.toFixed(1); dots+='<circle cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="'+(i===n-1?5:3.2)+'" fill="'+(i===n-1?"#5CE08B":"#171D24")+'" stroke="#5CE08B" stroke-width="2"/>'; });
+  pts.forEach(function(p,i){ var x=X(i),y=Y(p.y); line+=(i?" L":"M")+x.toFixed(1)+","+y.toFixed(1); dots+='<circle cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="'+(i===n-1?5:3.2)+'" fill="'+(i===n-1?"#5CE08B":"#171D24")+'" stroke="#5CE08B" stroke-width="2"/>'; if(showLabels){ vlab+='<text class="gval" x="'+x.toFixed(1)+'" y="'+(y-9).toFixed(1)+'">'+esc(valShort(metric,p.y))+'</text>'; hits+='<circle class="gpt" data-i="'+i+'" cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="16" fill="transparent"/>'; } });
   if(n>0){ area="M"+X(0).toFixed(1)+","+Y(pts[0].y).toFixed(1); pts.forEach(function(p,i){ if(i)area+=" L"+X(i).toFixed(1)+","+Y(p.y).toFixed(1); }); area+=" L"+X(n-1).toFixed(1)+","+(Tp+innerH)+" L"+X(0).toFixed(1)+","+(Tp+innerH)+" Z"; }
-  var idxs=n<=1?[0]:(n<=3?pts.map(function(_,i){return i;}):[0,Math.floor((n-1)/2),n-1]);
-  idxs.forEach(function(i){ if(pts[i]){ var d=parseISO(pts[i].date); xlab+='<text x="'+X(i).toFixed(1)+'" y="'+(H-8)+'" text-anchor="middle" fill="#98A4B3" font-size="11">'+d.getDate()+" "+t("monthsShort")[d.getMonth()]+'</text>'; } });
-  return '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:220px" role="img">'+grid+ylab+'<path d="'+area+'" fill="#5CE08B" fill-opacity="0.14"/><path d="'+line+'" fill="none" stroke="#5CE08B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>'+dots+xlab+'</svg>';
+  var idxs=showLabels ? pts.map(function(_,i){return i;}) : (n<=1?[0]:(n<=3?pts.map(function(_,i){return i;}):[0,Math.floor((n-1)/2),n-1]));
+  idxs.forEach(function(i){ if(pts[i]){ var d=parseISO(pts[i].date); xlab+='<text x="'+X(i).toFixed(1)+'" y="'+(H-8)+'" text-anchor="middle" fill="#98A4B3" font-size="10">'+d.getDate()+" "+t("monthsShort")[d.getMonth()]+'</text>'; } });
+  var style = showLabels ? ('width:'+W+'px;height:'+H+'px') : 'width:100%;height:auto';
+  return '<svg viewBox="0 0 '+W+' '+H+'" style="'+style+'" role="img">'+grid+ylab+'<path d="'+area+'" fill="#5CE08B" fill-opacity="0.14"/><path d="'+line+'" fill="none" stroke="#5CE08B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>'+vlab+dots+hits+xlab+'</svg>';
 }
 
 /* ---------- CONFETTI (canvas-confetti + fallback) ---------- */

@@ -10,6 +10,6 @@
   "theme_color": "#0F1419",
   "lang": "en",
   "icons": [
-    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+    { "src": "icon2.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
   ]
 }
